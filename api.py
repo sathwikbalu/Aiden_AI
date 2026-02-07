@@ -1,13 +1,24 @@
+import os
 import shutil
 from fastapi import FastAPI, File, UploadFile, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from graph import create_graph
 import uuid
 from dotenv import load_dotenv
+from pypdf import PdfReader
 
 load_dotenv()
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Allows all origins
+    allow_credentials=True,
+    allow_methods=["*"],  # Allows all methods
+    allow_headers=["*"],  # Allows all headers
+)
 
 print("Starting server...", flush=True)
 
@@ -28,17 +39,28 @@ async def health_check():
 async def analyze_document(file: UploadFile = File(...)):
     try:
         # Generate a unique filename to avoid collisions
-        file_extension = os.path.splitext(file.filename)[1]
+        file_extension = os.path.splitext(file.filename)[1].lower()
         unique_filename = f"{uuid.uuid4()}{file_extension}"
         file_path = os.path.join(UPLOAD_DIR, unique_filename)
 
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        # Read the file content for processing (assuming text for now based on main.py)
-        # Note: robust implementation should handle different file types encoding
-        with open(file_path, "r", encoding="utf-8") as f:
-            text = f.read()
+        text = ""
+        if file_extension == ".pdf":
+            try:
+                reader = PdfReader(file_path)
+                for page in reader.pages:
+                    text += page.extract_text() + "\n"
+            except Exception as e:
+                raise HTTPException(status_code=400, detail=f"Error reading PDF: {str(e)}")
+        else:
+            # Read the file content for processing (assuming text for now based on main.py)
+            with open(file_path, "r", encoding="utf-8") as f:
+                text = f.read()
+
+        if not text.strip():
+             raise HTTPException(status_code=400, detail="Could not extract text from file.")
 
         # Initialize Graph
         graph = create_graph()
